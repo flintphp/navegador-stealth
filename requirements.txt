@@ -1,0 +1,5 @@
+camoufox==0.5.9
+PySide6>=6.8.0
+requests>=2.31.0
+orjson>=3.10.0
+pyinstaller>=6.10.0

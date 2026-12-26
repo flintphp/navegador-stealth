@@ -1,0 +1,14 @@
+_build_tmp/
+_internal/
+release/
+perfis/
+logs/
+dist/
+build/
+__pycache__/
+*.pyc
+*.pyo
+*.exe
+*.ico
+*.spec
+navegador_config.json
