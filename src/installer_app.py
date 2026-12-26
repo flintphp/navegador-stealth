@@ -45,7 +45,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from navegador_app import DARK_STYLESHEET, build_app_pixmap, ensure_ico_file
+from navegador_app import build_app_pixmap, ensure_ico_file, get_dark_stylesheet
 from navegador_core import APP_NAME, GITHUB_REPO
 
 ASSET_ZIP_NAME = "NavegadorStealth-win64.zip"
@@ -268,7 +268,8 @@ class InstallerWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle(f"Instalador — {APP_NAME}")
-        self.setFixedSize(560, 420)
+        self.setMinimumSize(580, 470)
+        self.resize(600, 490)
         self.setWindowIcon(QIcon(build_app_pixmap(128)))
         self.worker: InstallWorkerThread | None = None
         self.installed_exe = ""
@@ -430,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setStyleSheet(DARK_STYLESHEET)
+    app.setStyleSheet(get_dark_stylesheet())
     win = InstallerWindow()
     win.show()
     return app.exec()

@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 import requests
 
 APP_NAME = "Navegador Stealth"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 GITHUB_REPO = "flintphp/navegador-stealth"
 
 

@@ -1,6 +1,6 @@
 """
 Aplicativo Windows (PySide6) para abrir instâncias não rastreáveis do Camoufox,
-com atualização rápida em segundo plano, progresso em MB/s e desinstalador integrado.
+com layout responsivo, atualização rápida em segundo plano e desinstalador integrado.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = io.StringIO()
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPoint, QRect, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QLayout,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
@@ -46,6 +47,8 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QRadioButton,
+    QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -80,122 +83,214 @@ from navegador_core import (
 ICON_PATH = BASE_DIR / "navegador_stealth.ico"
 UNINSTALL_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\NavegadorStealth"
 
-DARK_STYLESHEET = """
-QMainWindow, QWidget#RootWidget {
+
+def _ensure_ui_icons() -> tuple[str, str]:
+    """Gera ícones PNG nítidos (check e seta) para os estilos Qt QSS."""
+    ui_dir = Path(tempfile.gettempdir()) / "navegador_stealth_ui"
+    ui_dir.mkdir(parents=True, exist_ok=True)
+    check_path = ui_dir / "check_white.png"
+    arrow_path = ui_dir / "chevron_down.png"
+
+    if not check_path.exists():
+        pm = QPixmap(16, 16)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor("#ffffff"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.drawLine(3, 8, 6, 12)
+        p.drawLine(6, 12, 13, 4)
+        p.end()
+        pm.save(str(check_path), "PNG")
+
+    if not arrow_path.exists():
+        pm = QPixmap(12, 12)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor("#8b949e"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.drawLine(2, 4, 6, 8)
+        p.drawLine(6, 8, 10, 4)
+        p.end()
+        pm.save(str(arrow_path), "PNG")
+
+    return check_path.as_posix(), arrow_path.as_posix()
+
+
+def get_dark_stylesheet() -> str:
+    """Retorna o stylesheet completo com indicadores customizados nítidos."""
+    check_url, arrow_url = _ensure_ui_icons()
+    return f"""
+QMainWindow, QWidget#RootWidget, QWidget#ScrollContent {{
     background-color: #0d1117;
     color: #e6edf3;
     font-family: "Segoe UI", sans-serif;
     font-size: 13px;
-}
-QFrame.Card {
+}}
+QScrollArea#MainScroll {{
+    background-color: #0d1117;
+    border: none;
+}}
+QScrollBar:vertical {{
+    background: #0d1117;
+    width: 8px;
+    margin: 2px;
+}}
+QScrollBar::handle:vertical {{
+    background: #30363d;
+    border-radius: 4px;
+    min-height: 24px;
+}}
+QScrollBar::handle:vertical:hover {{
+    background: #484f58;
+}}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+    height: 0px;
+}}
+QFrame.Card {{
     background-color: #161b22;
     border: 1px solid #30363d;
     border-radius: 12px;
-}
-QLabel.SectionTitle {
+}}
+QLabel.SectionTitle {{
     color: #f0f6fc;
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 600;
-}
-QLabel.Muted {
+}}
+QLabel.Muted {{
     color: #8b949e;
     font-size: 12px;
-}
-QLineEdit, QComboBox {
+}}
+QLineEdit {{
     background-color: #0d1117;
     border: 1px solid #30363d;
     border-radius: 8px;
-    padding: 8px 10px;
+    padding: 7px 11px;
+    min-height: 20px;
     color: #e6edf3;
     selection-background-color: #f97316;
-}
-QLineEdit:focus, QComboBox:focus {
+}}
+QLineEdit:focus {{
     border: 1px solid #f97316;
-}
-QLineEdit:disabled, QComboBox:disabled {
+}}
+QLineEdit:disabled {{
     color: #6e7681;
     background-color: #12161c;
-}
-QComboBox::drop-down {
-    border: none;
-    width: 24px;
-}
-QComboBox QAbstractItemView {
+    border-color: #21262d;
+}}
+QComboBox {{
+    background-color: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 6px 30px 6px 11px;
+    min-height: 22px;
+    color: #e6edf3;
+}}
+QComboBox:focus {{
+    border: 1px solid #f97316;
+}}
+QComboBox:disabled {{
+    color: #6e7681;
+    background-color: #12161c;
+    border-color: #21262d;
+}}
+QComboBox::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 26px;
+    border-left: 1px solid #21262d;
+}}
+QComboBox::down-arrow {{
+    image: url("{arrow_url}");
+    width: 12px;
+    height: 12px;
+}}
+QComboBox QAbstractItemView {{
     background-color: #161b22;
     color: #e6edf3;
     border: 1px solid #30363d;
     selection-background-color: #f97316;
-}
-QPushButton {
+    outline: 0;
+}}
+QPushButton {{
     background-color: #21262d;
     border: 1px solid #30363d;
     border-radius: 8px;
     padding: 7px 14px;
+    min-height: 20px;
     color: #e6edf3;
     font-weight: 500;
-}
-QPushButton:hover {
+}}
+QPushButton:hover {{
     background-color: #30363d;
     border-color: #8b949e;
-}
-QPushButton:pressed {
+}}
+QPushButton:pressed {{
     background-color: #161b22;
-}
-QPushButton:disabled {
+}}
+QPushButton:disabled {{
     color: #6e7681;
     background-color: #161b22;
     border-color: #21262d;
-}
-QPushButton#LaunchBtn {
+}}
+QPushButton#LaunchBtn {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ea580c, stop:1 #f97316);
     border: none;
     border-radius: 10px;
     color: #ffffff;
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 700;
-    padding: 13px 22px;
-}
-QPushButton#LaunchBtn:hover {
+    padding: 12px 22px;
+    min-height: 22px;
+}}
+QPushButton#LaunchBtn:hover {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #f97316, stop:1 #fb923c);
-}
-QPushButton#LaunchBtn:pressed {
+}}
+QPushButton#LaunchBtn:pressed {{
     background-color: #c2410c;
-}
-QPushButton#LaunchBtn:disabled {
+}}
+QPushButton#LaunchBtn:disabled {{
     background: #30363d;
     color: #8b949e;
-}
-QPushButton#UpdateNowBtn {
+}}
+QPushButton#UpdateNowBtn {{
     background-color: #1f6feb;
     border: 1px solid #388bfd;
     color: #ffffff;
     font-weight: 600;
-}
-QPushButton#UpdateNowBtn:hover {
+}}
+QPushButton#UpdateNowBtn:hover {{
     background-color: #388bfd;
-}
-QPushButton.ChipBtn {
+}}
+QPushButton.ChipBtn {{
     background-color: #0d1117;
     border: 1px solid #30363d;
-    border-radius: 14px;
-    padding: 4px 11px;
+    border-radius: 13px;
+    padding: 4px 12px;
+    min-height: 16px;
     font-size: 11.5px;
     color: #c9d1d9;
-}
-QPushButton.ChipBtn:hover {
+}}
+QPushButton.ChipBtn:hover {{
     border-color: #f97316;
     color: #ffffff;
-}
-QPushButton.DangerBtn {
+}}
+QPushButton.DangerBtn {{
     color: #f85149;
     border-color: #492326;
     background-color: #1c1214;
-}
-QPushButton.DangerBtn:hover {
+}}
+QPushButton.DangerBtn:hover {{
     background-color: #3b181c;
     border-color: #f85149;
-}
-QProgressBar {
+}}
+QPushButton.DangerBtn:disabled {{
+    color: #6e7681;
+    border-color: #21262d;
+    background-color: #161b22;
+}}
+QProgressBar {{
     background-color: #0d1117;
     border: 1px solid #30363d;
     border-radius: 5px;
@@ -203,34 +298,130 @@ QProgressBar {
     text-align: center;
     font-size: 10px;
     color: #ffffff;
-}
-QProgressBar::chunk {
+}}
+QProgressBar::chunk {{
     background-color: #f97316;
     border-radius: 4px;
-}
-QCheckBox, QRadioButton {
-    spacing: 8px;
+}}
+QCheckBox, QRadioButton {{
+    spacing: 9px;
     color: #e6edf3;
-}
-QCheckBox::indicator, QRadioButton::indicator {
+    min-height: 24px;
+    padding: 2px 0px;
+}}
+QCheckBox::indicator {{
+    width: 17px;
+    height: 17px;
+    border: 1.5px solid #484f58;
+    border-radius: 4px;
+    background-color: #0d1117;
+}}
+QCheckBox::indicator:hover {{
+    border-color: #f97316;
+}}
+QCheckBox::indicator:checked {{
+    background-color: #f97316;
+    border-color: #f97316;
+    image: url("{check_url}");
+}}
+QRadioButton::indicator {{
     width: 16px;
     height: 16px;
-}
-QListWidget {
+    border: 1.5px solid #484f58;
+    border-radius: 9px;
+    background-color: #0d1117;
+}}
+QRadioButton::indicator:hover {{
+    border-color: #f97316;
+}}
+QRadioButton::indicator:checked {{
+    width: 8px;
+    height: 8px;
+    border: 5px solid #f97316;
+    border-radius: 9px;
+    background-color: #ffffff;
+}}
+QListWidget {{
     background-color: #0d1117;
     border: 1px solid #30363d;
     border-radius: 8px;
     padding: 4px;
     color: #e6edf3;
-}
-QListWidget::item {
+}}
+QListWidget::item {{
     padding: 6px 8px;
     border-radius: 6px;
-}
-QListWidget::item:selected {
+}}
+QListWidget::item:selected {{
     background-color: #21262d;
-}
+}}
 """
+
+
+class FlowLayout(QLayout):
+    """Layout fluido para que chips/atalhos quebrem de linha automaticamente."""
+
+    def __init__(self, parent=None, margin: int = 0, h_spacing: int = 6, v_spacing: int = 6) -> None:
+        super().__init__(parent)
+        self._items = []
+        self._h_space = h_spacing
+        self._v_space = v_spacing
+        self.setContentsMargins(margin, margin, margin, margin)
+
+    def addItem(self, item) -> None:
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, index: int):
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index: int):
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def expandingDirections(self) -> Qt.Orientation:
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return self._do_layout(QRect(0, 0, width, 0), test_only=True)
+
+    def setGeometry(self, rect: QRect) -> None:
+        super().setGeometry(rect)
+        self._do_layout(rect, test_only=False)
+
+    def sizeHint(self) -> QSize:
+        return self.minimumSize()
+
+    def minimumSize(self) -> QSize:
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        m = self.contentsMargins()
+        size += QSize(m.left() + m.right(), m.top() + m.bottom())
+        return size
+
+    def _do_layout(self, rect: QRect, test_only: bool) -> int:
+        m = self.contentsMargins()
+        eff = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
+        x, y, line_h = eff.x(), eff.y(), 0
+
+        for item in self._items:
+            hint = item.sizeHint()
+            next_x = x + hint.width() + self._h_space
+            if next_x - self._h_space > eff.right() and line_h > 0:
+                x = eff.x()
+                y = y + line_h + self._v_space
+                next_x = x + hint.width() + self._h_space
+                line_h = 0
+            if not test_only:
+                item.setGeometry(QRect(QPoint(x, y), hint))
+            x = next_x
+            line_h = max(line_h, hint.height())
+        return y + line_h - rect.y() + m.bottom()
 
 
 def build_app_pixmap(size: int = 128) -> QPixmap:
@@ -320,8 +511,6 @@ def _worker_command(cfg_file: Path, status_file: Path) -> list[str]:
 
 
 class FastUpdateCheckThread(QThread):
-    """Consulta rápida (<1s) no GitHub por atualizações do Camoufox e do app."""
-
     finished_check = Signal(object, object)
 
     def run(self) -> None:
@@ -331,8 +520,6 @@ class FastUpdateCheckThread(QThread):
 
 
 class CamoufoxDownloadThread(QThread):
-    """Baixa e extrai o Camoufox com progresso real em %, MB e MB/s."""
-
     progress = Signal(int, str)
     finished_install = Signal(bool, str)
 
@@ -375,7 +562,7 @@ class SessionItemWidget(QWidget):
         layout.setContentsMargins(6, 4, 6, 4)
 
         text_box = QVBoxLayout()
-        text_box.setSpacing(1)
+        text_box.setSpacing(2)
         self.lbl_title = QLabel(title)
         self.lbl_title.setStyleSheet("font-weight: 600; color: #f0f6fc;")
         self.lbl_sub = QLabel(subtitle)
@@ -384,10 +571,7 @@ class SessionItemWidget(QWidget):
         text_box.addWidget(self.lbl_sub)
 
         btn_close = QPushButton("Fechar")
-        btn_close.setStyleSheet(
-            "QPushButton { color: #f85149; border: 1px solid #492326; background-color: #1c1214; padding: 4px 10px; }"
-            "QPushButton:hover { background-color: #3b181c; border-color: #f85149; }"
-        )
+        btn_close.setProperty("class", "DangerBtn")
         btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_close.clicked.connect(lambda: on_close(session_id))
 
@@ -396,14 +580,14 @@ class SessionItemWidget(QWidget):
 
 
 class StealthLauncherWindow(QMainWindow):
-    """Janela principal do aplicativo Windows Navegador Stealth."""
+    """Janela principal responsiva do aplicativo Windows Navegador Stealth."""
 
-    def __init__(self) -> None:
+    def __init__(self, auto_check_updates: bool = True) -> None:
         super().__init__()
         ensure_directories()
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION} — Anti-Rastreamento")
-        self.setMinimumSize(720, 740)
-        self.resize(760, 790)
+        self.setMinimumSize(680, 560)
+        self.resize(820, 905)
 
         self.app_icon = QIcon(build_app_pixmap(128))
         self.setWindowIcon(self.app_icon)
@@ -425,58 +609,72 @@ class StealthLauncherWindow(QMainWindow):
         self.poll_timer.timeout.connect(self._poll_sessions)
         self.poll_timer.start(450)
 
-        # Checagem rápida (<1s) em segundo plano ao abrir
-        QTimer.singleShot(200, self._start_fast_update_check)
+        if auto_check_updates:
+            QTimer.singleShot(200, self._start_fast_update_check)
 
     def _build_ui(self) -> None:
         root = QWidget()
         root.setObjectName("RootWidget")
         self.setCentralWidget(root)
 
-        main_layout = QVBoxLayout(root)
-        main_layout.setContentsMargins(18, 16, 18, 14)
-        main_layout.setSpacing(10)
+        outer_layout = QVBoxLayout(root)
+        outer_layout.setContentsMargins(16, 14, 16, 12)
+        outer_layout.setSpacing(10)
 
-        # --- Cabeçalho + Botão Principal ---
+        # --- Cabeçalho fixo no topo ---
         header_card = QFrame()
         header_card.setProperty("class", "Card")
         header_layout = QHBoxLayout(header_card)
-        header_layout.setContentsMargins(16, 14, 16, 14)
+        header_layout.setContentsMargins(16, 13, 16, 13)
 
         icon_label = QLabel()
-        icon_label.setPixmap(build_app_pixmap(52))
-        icon_label.setFixedSize(52, 52)
+        icon_label.setPixmap(build_app_pixmap(48))
+        icon_label.setFixedSize(48, 48)
 
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
         lbl_title = QLabel(f"{APP_NAME}  v{APP_VERSION}")
-        lbl_title.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
+        lbl_title.setFont(QFont("Segoe UI", 15, QFont.Weight.Bold))
         lbl_title.setStyleSheet("color: #ffffff;")
         lbl_sub = QLabel("Navegador anti-rastreamento Camoufox • Perfis isolados e atualização rápida")
         lbl_sub.setProperty("class", "Muted")
+        lbl_sub.setWordWrap(True)
         title_col.addWidget(lbl_title)
         title_col.addWidget(lbl_sub)
 
         self.btn_launch = QPushButton("Abrir Navegador")
         self.btn_launch.setObjectName("LaunchBtn")
         self.btn_launch.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_launch.setMinimumWidth(195)
+        self.btn_launch.setMinimumWidth(185)
         self.btn_launch.clicked.connect(self._on_launch_clicked)
 
         header_layout.addWidget(icon_label)
         header_layout.addSpacing(10)
         header_layout.addLayout(title_col, stretch=1)
         header_layout.addWidget(self.btn_launch)
-        main_layout.addWidget(header_card)
+        outer_layout.addWidget(header_card)
+
+        # --- Área rolável responsiva para os cards ---
+        scroll = QScrollArea()
+        scroll.setObjectName("MainScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        scroll_content = QWidget()
+        scroll_content.setObjectName("ScrollContent")
+        main_layout = QVBoxLayout(scroll_content)
+        main_layout.setContentsMargins(0, 0, 4, 0)
+        main_layout.setSpacing(8)
 
         # --- Barra de Atualização Rápida ---
         upd_card = QFrame()
         upd_card.setProperty("class", "Card")
         upd_layout = QVBoxLayout(upd_card)
-        upd_layout.setContentsMargins(14, 9, 14, 9)
+        upd_layout.setContentsMargins(14, 10, 14, 10)
         upd_layout.setSpacing(6)
 
         upd_row = QHBoxLayout()
+        upd_row.setSpacing(8)
         current_ver, _ = get_installed_camoufox_info()
         initial_ver_txt = (
             f"Camoufox v{current_ver} pronto • checando novidades..."
@@ -484,6 +682,8 @@ class StealthLauncherWindow(QMainWindow):
             else "Camoufox não instalado • verificando versão mais recente..."
         )
         self.lbl_camoufox_ver = QLabel(initial_ver_txt)
+        self.lbl_camoufox_ver.setWordWrap(True)
+        self.lbl_camoufox_ver.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.lbl_camoufox_ver.setStyleSheet("color: #c9d1d9; font-size: 12.5px;")
 
         self.btn_app_update = QPushButton("Atualizar App")
@@ -520,12 +720,12 @@ class StealthLauncherWindow(QMainWindow):
         upd_layout.addWidget(self.update_progress)
         main_layout.addWidget(upd_card)
 
-        # --- URL Inicial + Atalhos ---
+        # --- URL Inicial + Atalhos fluidos ---
         url_card = QFrame()
         url_card.setProperty("class", "Card")
         url_layout = QVBoxLayout(url_card)
-        url_layout.setContentsMargins(14, 12, 14, 12)
-        url_layout.setSpacing(8)
+        url_layout.setContentsMargins(14, 10, 14, 10)
+        url_layout.setSpacing(6)
 
         lbl_url = QLabel("URL Inicial")
         lbl_url.setProperty("class", "SectionTitle")
@@ -535,44 +735,43 @@ class StealthLauncherWindow(QMainWindow):
         self.txt_url.setPlaceholderText("https://duckduckgo.com")
         url_layout.addWidget(self.txt_url)
 
-        chips_row = QHBoxLayout()
-        chips_row.setSpacing(6)
+        chips_container = QWidget()
+        chips_flow = FlowLayout(chips_container, margin=0, h_spacing=6, v_spacing=6)
         lbl_chips = QLabel("Atalhos:")
         lbl_chips.setProperty("class", "Muted")
-        chips_row.addWidget(lbl_chips)
+        lbl_chips.setContentsMargins(0, 4, 4, 0)
+        chips_flow.addWidget(lbl_chips)
         for label, url in QUICK_URLS:
             chip = QPushButton(label)
             chip.setProperty("class", "ChipBtn")
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
             chip.clicked.connect(lambda _=False, u=url: self.txt_url.setText(u))
-            chips_row.addWidget(chip)
-        chips_row.addStretch()
-        url_layout.addLayout(chips_row)
+            chips_flow.addWidget(chip)
+        url_layout.addWidget(chips_container)
         main_layout.addWidget(url_card)
 
         # --- Modo de Privacidade e Perfis ---
         mode_card = QFrame()
         mode_card.setProperty("class", "Card")
         mode_layout = QVBoxLayout(mode_card)
-        mode_layout.setContentsMargins(14, 12, 14, 12)
-        mode_layout.setSpacing(8)
+        mode_layout.setContentsMargins(14, 10, 14, 10)
+        mode_layout.setSpacing(6)
 
         lbl_mode = QLabel("Modo de Privacidade e Perfil")
         lbl_mode.setProperty("class", "SectionTitle")
         mode_layout.addWidget(lbl_mode)
 
-        radios_row = QHBoxLayout()
         self.mode_group = QButtonGroup(self)
         self.rb_disposable = QRadioButton("Sessão Limpa (Descartável — sem rastros ao fechar)")
-        self.rb_profile = QRadioButton("Perfil Salvo (mantém logins/cookies isolados)")
+        self.rb_profile = QRadioButton("Perfil Salvo (mantém logins e cookies isolados)")
         self.mode_group.addButton(self.rb_disposable)
         self.mode_group.addButton(self.rb_profile)
         self.rb_disposable.toggled.connect(self._update_profile_controls_state)
-        radios_row.addWidget(self.rb_disposable)
-        radios_row.addWidget(self.rb_profile)
-        mode_layout.addLayout(radios_row)
+        mode_layout.addWidget(self.rb_disposable)
+        mode_layout.addWidget(self.rb_profile)
 
         profile_row = QHBoxLayout()
+        profile_row.setSpacing(8)
         self.cmb_profile = QComboBox()
         self.btn_new_profile = QPushButton("+ Novo Perfil")
         self.btn_clear_profile = QPushButton("Limpar Dados")
@@ -598,21 +797,23 @@ class StealthLauncherWindow(QMainWindow):
         prot_card = QFrame()
         prot_card.setProperty("class", "Card")
         prot_layout = QVBoxLayout(prot_card)
-        prot_layout.setContentsMargins(14, 12, 14, 12)
-        prot_layout.setSpacing(10)
+        prot_layout.setContentsMargins(14, 10, 14, 10)
+        prot_layout.setSpacing(8)
 
         lbl_prot = QLabel("Proteções Anti-Rastreamento & Fingerprint")
         lbl_prot.setProperty("class", "SectionTitle")
         prot_layout.addWidget(lbl_prot)
 
         grid = QGridLayout()
-        grid.setHorizontalSpacing(18)
+        grid.setHorizontalSpacing(20)
         grid.setVerticalSpacing(8)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
 
-        self.chk_webrtc = QCheckBox("Bloquear WebRTC (evita vazamento do IP real)")
-        self.chk_canvas = QCheckBox("Ruído Canvas / WebGL (impede rastreamento gráfico)")
+        self.chk_webrtc = QCheckBox("Bloquear WebRTC (evita vazamento de IP)")
+        self.chk_canvas = QCheckBox("Ruído Canvas / WebGL (anti-fingerprint)")
         self.chk_humanize = QCheckBox("Movimento humanizado do cursor")
-        self.chk_coop = QCheckBox("Bypass COOP (Turnstile / iframes protegidos)")
+        self.chk_coop = QCheckBox("Bypass COOP (Turnstile / Cloudflare)")
         self.chk_geoip = QCheckBox("GeoIP automático (ajusta fuso e idioma pelo IP)")
 
         grid.addWidget(self.chk_webrtc, 0, 0)
@@ -623,6 +824,7 @@ class StealthLauncherWindow(QMainWindow):
         prot_layout.addLayout(grid)
 
         fp_row = QHBoxLayout()
+        fp_row.setSpacing(10)
         fp_row.addWidget(QLabel("Sistema simulado:"))
         self.cmb_os = QComboBox()
         self.cmb_os.addItem("Aleatório (Windows / macOS / Linux)", "aleatorio")
@@ -631,7 +833,7 @@ class StealthLauncherWindow(QMainWindow):
         self.cmb_os.addItem("Linux", "linux")
         fp_row.addWidget(self.cmb_os, stretch=1)
 
-        fp_row.addSpacing(12)
+        fp_row.addSpacing(8)
         fp_row.addWidget(QLabel("Idioma:"))
         self.cmb_locale = QComboBox()
         self.cmb_locale.addItem("Português (pt-BR)", "pt-BR")
@@ -641,6 +843,7 @@ class StealthLauncherWindow(QMainWindow):
         prot_layout.addLayout(fp_row)
 
         proxy_row = QHBoxLayout()
+        proxy_row.setSpacing(10)
         self.chk_proxy = QCheckBox("Usar Proxy:")
         self.chk_proxy.toggled.connect(self._update_proxy_state)
         self.txt_proxy = QLineEdit()
@@ -655,37 +858,42 @@ class StealthLauncherWindow(QMainWindow):
         sess_card = QFrame()
         sess_card.setProperty("class", "Card")
         sess_layout = QVBoxLayout(sess_card)
-        sess_layout.setContentsMargins(14, 12, 14, 12)
+        sess_layout.setContentsMargins(14, 10, 14, 10)
         sess_layout.setSpacing(6)
 
         sess_header = QHBoxLayout()
         lbl_sess = QLabel("Navegadores Abertos")
         lbl_sess.setProperty("class", "SectionTitle")
-        self.lbl_status_bar = QLabel(f"Dados salvos em: {DATA_DIR}")
+        self.lbl_status_bar = QLabel(f"Dados: {DATA_DIR}")
         self.lbl_status_bar.setProperty("class", "Muted")
+        self.lbl_status_bar.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.lbl_status_bar.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         sess_header.addWidget(lbl_sess)
-        sess_header.addStretch()
-        sess_header.addWidget(self.lbl_status_bar)
+        sess_header.addWidget(self.lbl_status_bar, stretch=1)
         sess_layout.addLayout(sess_header)
 
         self.list_sessions = QListWidget()
-        self.list_sessions.setMinimumHeight(90)
+        self.list_sessions.setMinimumHeight(88)
+        self.list_sessions.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         sess_layout.addWidget(self.list_sessions)
         main_layout.addWidget(sess_card, stretch=1)
 
-        # --- Rodapé ---
+        scroll.setWidget(scroll_content)
+        outer_layout.addWidget(scroll, stretch=1)
+
+        # --- Rodapé fixo ---
         footer = QHBoxLayout()
         self.btn_shortcut = QPushButton("Criar Atalho na Área de Trabalho")
         self.btn_shortcut.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_shortcut.clicked.connect(self._on_create_desktop_shortcut)
 
-        lbl_tip = QLabel("Você pode abrir várias janelas independentes ao mesmo tempo.")
+        lbl_tip = QLabel("Suporta múltiplas janelas simultâneas.")
         lbl_tip.setProperty("class", "Muted")
 
         footer.addWidget(self.btn_shortcut)
         footer.addStretch()
         footer.addWidget(lbl_tip)
-        main_layout.addLayout(footer)
+        outer_layout.addLayout(footer)
 
     def _start_fast_update_check(self) -> None:
         if (self.check_thread and self.check_thread.isRunning()) or (
@@ -713,7 +921,6 @@ class StealthLauncherWindow(QMainWindow):
             self.btn_app_update.setVisible(False)
 
         if cam_res.needs_install and cam_res.candidate is not None:
-            # Primeira instalação: já inicia o download automático com barra de progresso
             self._start_camoufox_download()
             return
 
@@ -1097,7 +1304,7 @@ def run_uninstaller() -> int:
     """Desinstalador nativo chamado por Configurações -> Aplicativos do Windows."""
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setStyleSheet(DARK_STYLESHEET)
+    app.setStyleSheet(get_dark_stylesheet())
 
     msg = QMessageBox()
     msg.setWindowTitle(f"Desinstalar {APP_NAME}")
@@ -1114,7 +1321,6 @@ def run_uninstaller() -> int:
 
     remove_user_data = chk_data.isChecked()
 
-    # Encerra eventuais instâncias abertas
     if getattr(sys, "frozen", False):
         subprocess.run(
             ["taskkill", "/F", "/IM", "NavegadorStealth.exe", "/FI", f"PID ne {os.getpid()}"],
@@ -1122,7 +1328,6 @@ def run_uninstaller() -> int:
             check=False,
         )
 
-    # Remove atalhos do Desktop e Menu Iniciar
     desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
     start_menu = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
     for lnk in (
@@ -1144,7 +1349,6 @@ def run_uninstaller() -> int:
     except OSError:
         pass
 
-    # Remove entrada de "Aplicativos Instalados" no Registro
     try:
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, UNINSTALL_REG_PATH)
     except OSError:
@@ -1153,7 +1357,6 @@ def run_uninstaller() -> int:
     if remove_user_data and DATA_DIR.exists() and DATA_DIR != INSTALL_DIR:
         shutil.rmtree(DATA_DIR, ignore_errors=True)
 
-    # Agenda remoção da própria pasta de instalação após o executável encerrar
     if getattr(sys, "frozen", False):
         subprocess.Popen(
             ["cmd.exe", "/c", f'timeout /t 2 /nobreak >nul & rmdir /s /q "{INSTALL_DIR}"'],
@@ -1206,7 +1409,7 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setStyleSheet(DARK_STYLESHEET)
+    app.setStyleSheet(get_dark_stylesheet())
 
     window = StealthLauncherWindow()
     window.show()
